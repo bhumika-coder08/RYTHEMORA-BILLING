@@ -1,0 +1,306 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  RECEPTIONIST
+  ACCOUNTANT
+  TEACHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+enum PaymentStatus {
+  RECORDED
+  REVERSED
+}
+
+enum PlanFrequency {
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+  CUSTOM
+}
+
+enum InstalmentStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+enum FeeFrequency {
+  FULL
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+  CUSTOM
+}
+
+model User {
+  id              String            @id @default(cuid())
+  name            String
+  email           String            @unique
+  passwordHash    String
+  role            Role              @default(RECEPTIONIST)
+  active          Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  auditLogs       AuditLog[]
+  grants          PermissionGrant[]
+  sharedDocuments SharedDocument[]
+  assignedBatches Batch[]           @relation("BatchTeacher")
+}
+
+model Student {
+  id             String           @id @default(cuid())
+  studentNo      String           @unique
+  name           String
+  guardian       String?
+  phone          String?
+  alternatePhone String?
+  email          String?
+  address        String?
+  dateOfBirth    DateTime?
+  gender         String?
+  admissionDate  DateTime         @default(now())
+  notes          String?
+  status         StudentStatus    @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  admissions     Admission[]
+  enrolments     Enrolment[]
+  payments       Payment[]
+  receipts       Receipt[]
+  documents      SharedDocument[]
+
+  @@index([name])
+  @@index([phone])
+}
+
+model Category {
+  id      String   @id @default(cuid())
+  name    String   @unique
+  courses Course[]
+}
+
+model Course {
+  id              String               @id @default(cuid())
+  name            String               @unique
+  description     String?
+  duration        String?
+  fee             Decimal              @default(0) @db.Decimal(12, 2)
+  admissionCharge Decimal              @default(0) @db.Decimal(12, 2)
+  active          Boolean              @default(true)
+  categoryId      String?
+  category        Category?            @relation(fields: [categoryId], references: [id])
+  batches         Batch[]
+  enrolments      Enrolment[]
+  feeStructures   CourseFeeStructure[]
+  createdAt       DateTime             @default(now())
+}
+
+model Batch {
+  id            String      @id @default(cuid())
+  name          String
+  timing        String?
+  instructor    String?
+  teacherUserId String?
+  teacherUser   User?       @relation("BatchTeacher", fields: [teacherUserId], references: [id], onDelete: SetNull)
+  active        Boolean     @default(true)
+  courseId      String
+  course        Course      @relation(fields: [courseId], references: [id])
+  enrolments    Enrolment[]
+
+  @@unique([courseId, name])
+  @@index([teacherUserId])
+}
+
+model Admission {
+  id          String      @id @default(cuid())
+  admissionNo String      @unique
+  studentId   String
+  student     Student     @relation(fields: [studentId], references: [id])
+  createdAt   DateTime    @default(now())
+  enrolments  Enrolment[]
+  receipts    Receipt[]
+}
+
+model CourseFeeStructure {
+  id         String       @id @default(cuid())
+  courseId   String
+  course     Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  label      String
+  frequency  FeeFrequency
+  amount     Decimal      @db.Decimal(12, 2)
+  active     Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  enrolments Enrolment[]
+
+  @@unique([courseId, label])
+  @@index([courseId, active])
+}
+
+model Enrolment {
+  id             String              @id @default(cuid())
+  studentId      String
+  student        Student             @relation(fields: [studentId], references: [id])
+  courseId       String
+  course         Course              @relation(fields: [courseId], references: [id])
+  batchId        String?
+  batch          Batch?              @relation(fields: [batchId], references: [id])
+  admissionId    String?
+  admission      Admission?          @relation(fields: [admissionId], references: [id])
+  agreedFee      Decimal             @db.Decimal(12, 2)
+  discount       Decimal             @default(0) @db.Decimal(12, 2)
+  feeStructureId String?
+  feeStructure   CourseFeeStructure? @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
+  feePlanLabel   String?
+  active         Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  payments       Payment[]
+  emiPlans       EmiPlan[]
+
+  @@index([studentId, courseId])
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  studentId    String
+  student      Student       @relation(fields: [studentId], references: [id])
+  enrolmentId  String?
+  enrolment    Enrolment?    @relation(fields: [enrolmentId], references: [id])
+  amount       Decimal       @db.Decimal(12, 2)
+  method       PaymentMethod
+  reference    String?
+  remarks      String?
+  status       PaymentStatus @default(RECORDED)
+  paidAt       DateTime      @default(now())
+  receipt      Receipt?
+  instalmentId String?       @unique
+  instalment   Instalment?   @relation(fields: [instalmentId], references: [id])
+
+  @@index([paidAt])
+  @@index([status])
+}
+
+model Receipt {
+  id          String     @id @default(cuid())
+  receiptNo   String     @unique
+  type        String     @default("PAYMENT")
+  studentId   String
+  student     Student    @relation(fields: [studentId], references: [id])
+  paymentId   String?    @unique
+  payment     Payment?   @relation(fields: [paymentId], references: [id])
+  admissionId String?
+  admission   Admission? @relation(fields: [admissionId], references: [id])
+  snapshot    Json
+  createdAt   DateTime   @default(now())
+}
+
+model InstituteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId, createdAt])
+}
+
+model SharedRecord {
+  id        String   @id @default(cuid())
+  category  String
+  title     String
+  content   String?
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SharedDocument {
+  id           String   @id @default(cuid())
+  category     String
+  title        String
+  fileName     String
+  mimeType     String
+  size         Int
+  content      Bytes
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  student      Student? @relation(fields: [studentId], references: [id])
+  studentId    String?
+
+  @@index([category, createdAt])
+}
+
+model PermissionGrant {
+  id         String  @id @default(cuid())
+  userId     String
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission String
+  allowed    Boolean @default(false)
+
+  @@unique([userId, permission])
+}
+
+model EmiPlan {
+  id                   String        @id @default(cuid())
+  enrolmentId          String
+  enrolment            Enrolment     @relation(fields: [enrolmentId], references: [id])
+  totalPayable         Decimal       @db.Decimal(12, 2)
+  downPayment          Decimal       @default(0) @db.Decimal(12, 2)
+  interestRate         Decimal       @default(0) @db.Decimal(8, 4)
+  interestAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  numberOfInstallments Int
+  frequency            PlanFrequency @default(MONTHLY)
+  firstDueDate         DateTime
+  active               Boolean       @default(true)
+  createdAt            DateTime      @default(now())
+  installments         Instalment[]
+
+  @@index([enrolmentId, active])
+}
+
+model Instalment {
+  id       String           @id @default(cuid())
+  planId   String
+  plan     EmiPlan          @relation(fields: [planId], references: [id])
+  sequence Int
+  dueDate  DateTime
+  amount   Decimal          @db.Decimal(12, 2)
+  status   InstalmentStatus @default(PENDING)
+  payment  Payment?
+
+  @@unique([planId, sequence])
+  @@index([dueDate, status])
+}
